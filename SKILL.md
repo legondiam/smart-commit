@@ -5,97 +5,66 @@ description: Create a safe, context-aware local Git commit at the end of a devel
 
 # Smart Commit
 
-Create one safe, atomic local commit from the current stage of work. Treat the current conversation as the source of intent and the repository as the source of truth.
+Create one safe, atomic local commit for the completed development stage.
 
-## Preserve the current context
+## Use current context
 
-- Work in the current conversation. Do not launch `codex exec`, spawn subagents, or delegate the commit.
-- Use the user's goal, rationale, corrections, design decisions, behavior changes, and visible validation results.
-- Do not inspect Codex session, rollout, or transcript files to reconstruct context.
-- Treat explicit invocation as authorization for a normal local commit when scope is clear and validation passes. Do not ask for routine confirmation.
-- If conversation and repository state disagree, trust the repository state and pause for clarification.
+- Work in the current conversation. Do not read session, rollout, or transcript files; start another `codex exec`; or delegate to sub-agents.
+- Use the conversation to understand the goal, rationale, decisions, behavior changes, and visible validation results. Use Git and file contents to confirm what actually changed.
+- Treat repository state as authoritative. If it conflicts with the conversation, stop and ask.
+- Treat explicit invocation as authorization to create a normal local commit when scope and validation are clear. Never push.
 
-## Inspect the repository progressively
+## Inspect progressively
 
-1. Confirm the current directory is inside a non-bare Git repository and locate its root.
-2. Record the current `HEAD`; handle an unborn branch without assuming a commit exists.
-3. Stop for unresolved conflicts, detached `HEAD`, or an in-progress merge, rebase, cherry-pick, or similarly unsafe operation. Do not repair repository state.
-4. Inspect lightweight summaries first:
+1. Confirm the current directory belongs to a non-bare Git repository, locate its root, and record HEAD before changing the index. Handle an unborn branch explicitly.
+2. Stop for unresolved conflicts, detached HEAD, or an in-progress merge, rebase, cherry-pick, or other state that makes a normal commit unsafe. Do not repair it automatically.
+3. Run:
    - `git status --short`
    - `git diff --stat` and `git diff --name-status`
    - `git diff --cached --stat` and `git diff --cached --name-status`
    - `git log --no-merges -n 20 --pretty=format:"%s"` when history exists
-5. Use the summaries to select relevant detailed diffs. Do not indiscriminately read the whole repository, large generated files, lockfiles, or binary content.
-6. Account for staged, unstaged, untracked, deleted, renamed, binary, generated, submodule, and Git LFS changes. Inspect untracked content separately because ordinary diffs omit it.
+4. Use those summaries to select detailed diffs. Cover staged, unstaged, untracked, deleted, renamed, binary, generated, submodule, and Git LFS changes. Inspect untracked files separately because ordinary diffs omit them.
+5. Check path, type, and size before reading large generated files, lock files, binaries, or broad parts of the repository.
 
-## Determine intent and scope
+## Select the commit scope
 
-- Use the conversation to explain why the change exists; use diffs and files to verify what changed.
-- Follow applicable `AGENTS.md` instructions for commit style, file boundaries, builds, tests, and validation. Project rules override this skill's style fallback, but never its safety boundaries.
-- Treat staged content as a candidate, not proof that it belongs to the current task. Compare it with the conversation and diff.
-- Stage an unstaged or untracked file only when its entire relevant content has been inspected, clearly belongs to the task, and is safe to commit.
-- Never run `git add -A`, `git add .`, or another command that stages the entire worktree indiscriminately.
-- If one file mixes task-related hunks with user or uncertain hunks, do not stage the whole file or guess at a split. Ask the user to determine or prepare the staged scope.
-- If the index already contains unrelated or uncertain content, do not unstage, rearrange, or bypass it. Pause and explain the conflict.
-- Default to one atomic commit. If changes represent independent tasks, ask whether to split before creating any commit.
-- Do not edit code, documentation, or configuration merely to make the prospective commit appear complete. Report omissions or inconsistencies first.
+- Follow applicable `AGENTS.md` rules for boundaries, commit style, tests, and builds. Project rules override general style, but not this Skill's safety limits.
+- Treat staged content as a candidate, not proof of ownership. Compare every staged change with the current task.
+- Stage an unstaged or untracked file only after confirming its entire content belongs to the task and is safe. Never use `git add -A`, `git add .`, or another indiscriminate staging command.
+- Stop when a file mixes task changes with unknown changes, or when the index contains unrelated or uncertain content. Do not guess, split hunks speculatively, unstage, or rearrange the index.
+- Default to one atomic commit. Ask before creating any commit when independent tasks should be split.
+- Do not modify code, documentation, or configuration merely to make the commit appear complete; report omissions or inconsistencies first.
 
-## Read relevant documentation
+## Check semantics and risks
 
-- Consider changed `README.md`, `CHANGELOG.md`, `docs/**`, tests, configuration, and other task-relevant Markdown files when determining semantics and writing the message.
-- When documentation changed, inspect its diff and nearby sections and verify that it agrees with implemented behavior.
-- When unchanged documentation is necessary to understand feature intent, read only relevant sections rather than the full document.
+- Inspect detailed diffs for changed code, configuration, tests, `README.md`, `CHANGELOG.md`, `docs/**`, and other relevant Markdown files.
+- For changed documentation, read the diff and nearby sections, then verify it matches actual behavior. Read unchanged documentation only when a relevant section is necessary to understand the feature.
+- Stop before committing for unclear ownership, scope mismatch, mixed changes, unrelated tasks, a non-atomic scope, documentation/behavior disagreement, failed or unavailable required validation, or suspected secrets, credentials, `.env` files, databases, unexpected binaries, large files, or uncertain generated files.
+- Never repeat secret values in output. Use an existing project secret scanner when required, but do not install tools or access the network for this purpose.
 
-## Stop on ambiguity or risk
+## Validate
 
-Pause before staging or committing when any of these applies:
+- Run the applicable checks required by `AGENTS.md` and the project, choosing validation proportional to the changes and risk.
+- Reuse a previous result only when the exact successful command and result are visible in this conversation, it ran after the last relevant code, configuration, dependency, or test change, and no later change invalidated it.
+- For documentation-only changes, run relevant documentation checks rather than unrelated code tests.
+- Do not commit after a failed required check. Report the command and key error accurately.
 
-- Change ownership cannot be inferred reliably from the conversation and repository.
-- Staged content conflicts with the task or a file contains mixed-origin hunks.
-- The scope contains unrelated tasks or cannot form a clear atomic commit.
-- Documentation and behavior disagree.
-- Required validation fails or cannot run.
-- Content may include secrets, tokens, passwords, certificates, private keys, `.env` data, databases, unexpected binaries, unusually large files, or uncertain generated output.
+## Compose and create the commit
 
-Do not reveal suspected secret values. Report only the path and risk category. Use an existing project secret scanner when required, but do not install tools or access the network for this workflow.
-
-## Validate proportionately
-
-- Run the checks required by `AGENTS.md` and checks proportionate to the changed behavior and risk.
-- Reuse a prior successful result only when the exact command and result are visible in the current conversation, it ran after the last relevant code, configuration, dependency, or test change, and no later change invalidated it.
-- For documentation-only changes, avoid unrelated code tests but run applicable documentation checks.
-- Do not commit when required validation fails. Report the failed command and concise error evidence.
-
-## Compose the message
-
-- Match the repository's recent non-merge commit language, Conventional Commit usage, scope conventions, title length, and body style. Ignore obvious bot or anomalous commits.
-- If history is absent or inconclusive, use Chinese Conventional Commits:
+- Match recent non-merge history: language, Conventional Commits usage, type, scope, title length, and usual body style. Ignore merges and obvious anomalous or robotic messages.
+- When style is unclear or history is absent, use Chinese Conventional Commits:
 
   `<type>(<scope>): <简洁标题>`
 
-  Omit the scope when it cannot be inferred reliably; never invent one.
-- Describe the atomic outcome rather than listing filenames or using vague phrases such as "update code".
-- Add a body when useful to explain rationale, behavioral changes, important boundaries, documentation updates, or compatibility impact.
-- Immediately before committing, inspect the final `git diff --cached` and ensure the message describes exactly that content.
-
-## Commit safely
-
-Commit only when the scope is clear, every staged change matches the task, risks are resolved, required validation passes, and the message matches the final index.
-
-- Create a normal local commit without routine reconfirmation.
-- Do not create an empty commit.
-- Do not use `--no-verify`; do not bypass Git hooks.
-- If a hook fails, preserve the state and report the failure. If a hook modifies files, re-inspect status and do not stage the hook's changes automatically.
-- Never run push, force push, reset, rebase, amend, checkout, switch, stash, clean, restore, or `restore --staged`.
-- Never modify global Git configuration, delete files, overwrite changes, or attempt destructive recovery.
+  Omit scope when it cannot be determined reliably. Add a body only as useful to explain rationale, behavior, boundaries, documentation, or compatibility.
+- Describe the atomic outcome; avoid vague titles or file lists. Recheck `git diff --cached` and ensure the message matches the final index.
+- Create a normal local commit only when the scope is clear, safe, validated, and non-empty. Do not use `--no-verify` or bypass hooks.
+- If a hook fails, preserve the state and report it. If a hook changes files, inspect the new status and do not stage them automatically.
+- Never run push, force push, reset, rebase, amend, checkout, switch, stash, clean, restore, `restore --staged`, destructive recovery, or Git global configuration changes. Never delete, overwrite, or undo user changes.
 
 ## Verify and report
 
-After a successful commit:
-
-1. Confirm that `HEAD` advanced from the recorded value.
-2. Inspect the new commit's hash, title, and file scope.
-3. Run `git status --short` and leave remaining changes untouched.
-4. Report the commit hash, title, committed files, checks run or reused with results, remaining uncommitted changes, and that no push occurred.
-
-If nothing is safe and eligible to commit, report the state without creating an empty commit. If the commit fails, report the failed stage, concise reason, and current repository state without claiming success.
+- Confirm HEAD advanced from the recorded value, then inspect the new hash, title, and file list.
+- Run `git status --short` and leave any remaining changes uncommitted.
+- Report the commit hash, title, committed files, checks run or validly reused and their results, remaining changes, and that no push occurred.
+- If nothing is eligible, report the current state without an empty commit. If commit creation fails, report the failed stage, key reason, and current repository state without claiming success.
