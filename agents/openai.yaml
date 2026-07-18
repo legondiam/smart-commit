@@ -1,0 +1,4 @@
+interface:
+  display_name: "Smart Commit"
+  short_description: "Create a safe context-aware local Git commit"
+  default_prompt: "Use $smart-commit to review and commit the current stage of work locally."
